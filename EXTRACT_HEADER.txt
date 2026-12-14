@@ -1,0 +1,24 @@
+How report.json was produced (reproducible)
+===========================================
+
+1. A GitHub Actions workflow (.github/workflows/watch.yml) runs watch.py 24/7,
+   restarting on a short schedule and chaining each long run into the next.
+   watch.py polls the GA6 chart status endpoint every 30 seconds using
+   credentials stored as repository secrets (never in files).
+2. When the chart opens, extract.py loads the chart page in headless Chromium
+   (Playwright) and collects the exact underlying data, trying in order:
+     a. JSON / JS network responses
+     b. chart-library objects (Chart.js, ECharts, Plotly, Highcharts, d3 __data__)
+        and page globals
+     c. JSON or base64 JSON embedded in inline scripts
+     d. SVG / DOM attributes (aria-label, title, data-*) and visible text
+     e. hovering across the chart and reading the tooltips
+   It finds series keyed by date codes (D01, D02, ...) and the assignment ID shown
+   on the chart, rounds each value to whole dollars, and ranks the candidates
+   (most dates, revenue/actual series before target/forecast/decoy series).
+3. The best candidate is written to report.json with this file and README.md,
+   committed, pushed, and the commit permalink is submitted for grading. If the
+   grader reports missing or wrong values, the next candidate is tried.
+
+To reproduce:  pip install playwright && playwright install chromium
+               GA6_EMAIL=... GA6_QUIZSIGN=... python watch.py

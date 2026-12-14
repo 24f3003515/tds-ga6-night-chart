@@ -1,0 +1,52 @@
+name: Night chart watcher
+
+on:
+  schedule:
+    - cron: "*/30 * * * *"   # safety net; each long run also queues its own successor
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [".github/workflows/watch.yml", "watch.py", "extract.py"]
+
+# Only one watcher runs at a time; the next one waits in the queue and takes
+# over the moment the current one finishes or crashes.
+concurrency:
+  group: night-chart
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  actions: write   # lets each run queue its own successor
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install Playwright + Chromium
+        run: |
+          pip install -q playwright
+          python -m playwright install --with-deps chromium
+      - name: Queue the next watcher run (waits until this one ends)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GA6_EMAIL: ${{ secrets.GA6_EMAIL }}
+          GA6_QUIZSIGN: ${{ secrets.GA6_QUIZSIGN }}
+        run: |
+          if [ -z "$GA6_EMAIL" ] || [ -z "$GA6_QUIZSIGN" ]; then echo "no secrets; not chaining"; exit 0; fi
+          SCORE=$(python -c "import os,json,urllib.parse as p,urllib.request as r;q=p.urlencode({'email':os.environ['GA6_EMAIL'],'quizSign':os.environ['GA6_QUIZSIGN'],'questionId':'q-night-chart-server'});print(json.load(r.urlopen(r.Request('https://exam.sanand.workers.dev/night-chart-status?'+q,headers={'User-Agent':'ga6-night-chart-watcher'}),timeout=60)).get('score') or 0)" || echo 0)
+          echo "best score so far: $SCORE"
+          if python -c "import sys;sys.exit(0 if float('$SCORE')>=1 else 1)"; then echo "full marks; not chaining"; exit 0; fi
+          gh workflow run watch.yml --repo "$GITHUB_REPOSITORY" --ref main && echo "next run queued"
+      - name: Watch, extract, publish, submit
+        env:
+          GA6_EMAIL: ${{ secrets.GA6_EMAIL }}
+          GA6_QUIZSIGN: ${{ secrets.GA6_QUIZSIGN }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          python watch.py

@@ -1,0 +1,30 @@
+name: Watcher watchdog
+
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+
+permissions:
+  actions: write
+  contents: read
+
+jobs:
+  ensure:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ensure a watcher run is always active
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GA6_EMAIL: ${{ secrets.GA6_EMAIL }}
+          GA6_QUIZSIGN: ${{ secrets.GA6_QUIZSIGN }}
+        run: |
+          if [ -z "$GA6_EMAIL" ] || [ -z "$GA6_QUIZSIGN" ]; then echo "no secrets; skipping"; exit 0; fi
+          SCORE=$(python3 -c "import os,json,urllib.parse as p,urllib.request as r;q=p.urlencode({'email':os.environ['GA6_EMAIL'],'quizSign':os.environ['GA6_QUIZSIGN'],'questionId':'q-night-chart-server'});print(json.load(r.urlopen(r.Request('https://exam.sanand.workers.dev/night-chart-status?'+q,headers={'User-Agent':'ga6-night-chart-watcher'}),timeout=60)).get('score') or 0)" || echo 0)
+          echo "best score: $SCORE"
+          if python3 -c "import sys;sys.exit(0 if float('$SCORE')>=1 else 1)"; then echo "already solved; not dispatching"; exit 0; fi
+          LIVE=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow watch.yml --limit 20 --json status --jq '[.[]|select(.status!="completed")]|length')
+          echo "active/queued watcher runs: $LIVE"
+          if [ "$LIVE" -eq 0 ]; then
+            gh workflow run watch.yml --repo "$GITHUB_REPOSITORY" --ref main && echo "dispatched watcher"
+          fi

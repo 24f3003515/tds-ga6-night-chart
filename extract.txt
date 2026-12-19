@@ -23,7 +23,7 @@ How report.json was produced (reproducible)
 To reproduce:  pip install playwright && playwright install chromium
                GA6_EMAIL=... GA6_QUIZSIGN=... python watch.py
 
-Source used for this report: net0.points.bucket
+Source used for this report: nettext0
 
 ======================================================================
 extract.py
